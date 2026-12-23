@@ -1,0 +1,6 @@
+{
+  "name": "Ludo Plus",
+  "description": "A handcrafted Ludo board game featuring Classic and Ludo Plus power-tile modes, smart AI opponents, and local pass-and-play for 2 to 4 players.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

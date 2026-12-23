@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile keyed by Firebase Auth UID holding the player's unique Friendship ID and stats (no email or phone stored).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "friendId": { "type": "string", "pattern": "^LP-[A-Z0-9]{6}$" },
+        "avatarColor": { "type": "string", "enum": ["red", "green", "yellow", "blue"] },
+        "wins": { "type": "integer" },
+        "matchesPlayed": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "friendId", "avatarColor", "wins", "matchesPlayed", "createdAt", "updatedAt"]
+    },
+    "FriendIdEntry": {
+      "title": "FriendIdEntry",
+      "description": "Lookup directory document keyed by Friendship ID (LP-XXXXXX) exposing only public gaming identity (no PII).",
+      "type": "object",
+      "properties": {
+        "friendId": { "type": "string", "pattern": "^LP-[A-Z0-9]{6}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "avatarColor": { "type": "string", "enum": ["red", "green", "yellow", "blue"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["friendId", "uid", "displayName", "avatarColor", "createdAt"]
+    },
+    "FriendEntry": {
+      "title": "FriendEntry",
+      "description": "Saved friend entry inside a player's private friends subcollection.",
+      "type": "object",
+      "properties": {
+        "friendUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "friendId": { "type": "string", "pattern": "^LP-[A-Z0-9]{6}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "avatarColor": { "type": "string", "enum": ["red", "green", "yellow", "blue"] },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["friendUid", "friendId", "displayName", "avatarColor", "addedAt"]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Real-time game invitation sent from one player to a friend using their Friendship ID.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "fromFriendId": { "type": "string", "pattern": "^LP-[A-Z0-9]{6}$" },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomCode": { "type": "string", "pattern": "^[A-Z0-9]{6}$" },
+        "mode": { "type": "string", "enum": ["plus", "classic"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "fromFriendId", "toUid", "roomCode", "mode", "status", "createdAt"]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Shared real-time Ludo Plus multiplayer room with synced turn state, seats, and quick reactions.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "pattern": "^[A-Z0-9]{6}$" },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mode": { "type": "string", "enum": ["plus", "classic"] },
+        "maxPlayers": { "type": "integer" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "isPublic": { "type": "boolean" },
+        "playerUids": { "type": "array", "maxLength": 4 },
+        "seats": { "type": "object" },
+        "gameState": { "type": "object" },
+        "lastReaction": { "type": "object" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "hostUid", "mode", "maxPlayers", "status", "isPublic", "playerUids", "seats", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Immutable real-time chat message sent by a seated player inside an online multiplayer room.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "senderColor": { "type": "string", "enum": ["red", "green", "yellow", "blue"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "senderColor", "text", "createdAt"]
+    },
+    "VoicePeer": {
+      "title": "VoicePeer",
+      "description": "Active participant in an online room's peer-to-peer WebRTC voice call.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "color": { "type": "string", "enum": ["red", "green", "yellow", "blue"] },
+        "muted": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "color", "muted", "joinedAt", "updatedAt"]
+    },
+    "VoiceSignal": {
+      "title": "VoiceSignal",
+      "description": "Ephemeral WebRTC signaling message (offer, answer, or ICE candidate) between two seated players.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["offer", "answer", "ice", "hangup"] },
+        "payload": { "type": "string", "minLength": 1, "maxLength": 8192 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "toUid", "kind", "payload", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile documents."
+    },
+    "/friendIds/{friendId}": {
+      "schema": { "$ref": "#/entities/FriendIdEntry" },
+      "description": "Public-to-signed-in directory mapping Friendship ID (LP-XXXXXX) to non-PII gaming identity."
+    },
+    "/users/{uid}/friends/{friendUid}": {
+      "schema": { "$ref": "#/entities/FriendEntry" },
+      "description": "Player's saved friends list."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoomInvite" },
+      "description": "Real-time game invitations sent between friends."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Real-time Ludo Plus multiplayer match rooms."
+    },
+    "/rooms/{roomCode}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomMessage" },
+      "description": "Real-time immutable text chat messages inside an online room."
+    },
+    "/rooms/{roomCode}/voicePeers/{peerUid}": {
+      "schema": { "$ref": "#/entities/VoicePeer" },
+      "description": "Seated players currently connected to the room's WebRTC voice call."
+    },
+    "/rooms/{roomCode}/voiceSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/VoiceSignal" },
+      "description": "Directed ephemeral WebRTC SDP/ICE signaling messages between room members."
+    }
+  }
+}

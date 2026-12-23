@@ -1,0 +1,389 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFriendId(id) {
+      return id is string && id.matches('^LP-[A-Z0-9]{6}$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidColor(c) {
+      return c is string && c in ['red', 'green', 'yellow', 'blue'];
+    }
+
+    function isValidMode(m) {
+      return m is string && m in ['plus', 'classic'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'friendId', 'avatarColor', 'wins', 'matchesPlayed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'friendId', 'avatarColor', 'wins', 'matchesPlayed', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && isValidFriendId(data.friendId)
+        && isValidColor(data.avatarColor)
+        && data.wins is int && data.wins >= 0 && data.wins <= 1000000
+        && data.matchesPlayed is int && data.matchesPlayed >= 0 && data.matchesPlayed <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendIdEntry(data, docId) {
+      return data.keys().hasAll(['friendId', 'uid', 'displayName', 'avatarColor', 'createdAt'])
+        && data.keys().hasOnly(['friendId', 'uid', 'displayName', 'avatarColor', 'createdAt'])
+        && isValidFriendId(data.friendId) && data.friendId == docId
+        && data.uid is string && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && isValidColor(data.avatarColor)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendEntry(data, ownerUid, friendUid) {
+      return data.keys().hasAll(['friendUid', 'friendId', 'displayName', 'avatarColor', 'addedAt'])
+        && data.keys().hasOnly(['friendUid', 'friendId', 'displayName', 'avatarColor', 'addedAt'])
+        && data.friendUid is string && data.friendUid == friendUid && friendUid != ownerUid
+        && isValidFriendId(data.friendId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24
+        && isValidColor(data.avatarColor)
+        && data.addedAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['fromUid', 'fromName', 'fromFriendId', 'toUid', 'roomCode', 'mode', 'status', 'createdAt'])
+        && data.keys().hasOnly(['fromUid', 'fromName', 'fromFriendId', 'toUid', 'roomCode', 'mode', 'status', 'createdAt'])
+        && data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 24
+        && isValidFriendId(data.fromFriendId)
+        && data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 && data.toUid != data.fromUid
+        && isValidRoomCode(data.roomCode)
+        && isValidMode(data.mode)
+        && data.status is string && data.status in ['pending', 'accepted', 'dismissed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoom(data, code) {
+      return data.keys().hasAll(['roomCode', 'hostUid', 'mode', 'maxPlayers', 'status', 'isPublic', 'playerUids', 'seats', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomCode', 'hostUid', 'mode', 'maxPlayers', 'status', 'isPublic', 'playerUids', 'seats', 'gameState', 'lastReaction', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && isValidRoomCode(data.roomCode) && data.roomCode == code
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && isValidMode(data.mode)
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 4
+        && data.status is string && data.status in ['waiting', 'playing', 'finished']
+        && data.isPublic is bool
+        && data.playerUids is list && data.playerUids.size() >= 1 && data.playerUids.size() <= 4 && data.playerUids[0] is string
+        && data.seats is map && data.seats.size() >= 1 && data.seats.size() <= 4
+        && (!('gameState' in data) || data.gameState is map)
+        && (!('lastReaction' in data) || (
+            data.lastReaction is map
+            && data.lastReaction.keys().hasOnly(['color', 'text', 'seq'])
+            && isValidColor(data.lastReaction.color)
+            && data.lastReaction.text is string && data.lastReaction.text.size() <= 40
+            && data.lastReaction.seq is int
+        ))
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Private User Profiles (no PII stored)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().wins == 0
+        && incoming().matchesPlayed == 0;
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().friendId == existing().friendId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColor', 'wins', 'matchesPlayed', 'updatedAt']);
+      allow delete: if false;
+
+      // Saved Friends subcollection (strictly owner-scoped)
+      match /friends/{friendUid} {
+        allow get: if isValidId(uid) && isValidId(friendUid) && isOwner(uid);
+        allow list: if isValidId(uid) && isOwner(uid);
+        allow create: if isVerifiedUser()
+          && isValidId(uid)
+          && isValidId(friendUid)
+          && isOwner(uid)
+          && isValidFriendEntry(incoming(), uid, friendUid)
+          && incoming().addedAt == request.time
+          && exists(/databases/$(database)/documents/friendIds/$(incoming().friendId));
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(friendUid) && isOwner(uid);
+      }
+    }
+
+    // 2. Friendship ID Lookup Directory (exact lookup only, no list scraping)
+    match /friendIds/{friendId} {
+      allow get: if isSignedIn() && isValidFriendId(friendId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidFriendId(friendId)
+        && !exists(/databases/$(database)/documents/friendIds/$(friendId))
+        && isValidFriendIdEntry(incoming(), friendId)
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidFriendId(friendId)
+        && existing().uid == request.auth.uid
+        && isValidFriendIdEntry(incoming(), friendId)
+        && incoming().uid == existing().uid
+        && incoming().friendId == existing().friendId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColor']);
+      allow delete: if false;
+    }
+
+    // 3. Friend Room Invites
+    match /invites/{inviteId} {
+      allow get: if isSignedIn()
+        && isValidId(inviteId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && resource.data.toUid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidInvite(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomCode));
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidInvite(incoming())
+        && existing().toUid == request.auth.uid
+        && existing().status == 'pending'
+        && incoming().status in ['accepted', 'dismissed']
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().roomCode == existing().roomCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isSignedIn()
+        && isValidId(inviteId)
+        && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
+
+    // 4. Online Multiplayer Rooms
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && (
+        (resource.data.status == 'waiting' && resource.data.isPublic == true)
+        || request.auth.uid in resource.data.playerUids
+      );
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().playerUids.size() == 1
+        && incoming().playerUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidRoom(incoming(), roomCode)
+        && existing().status != 'finished'
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().mode == existing().mode
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: New player joins waiting room
+          (
+            existing().status == 'waiting'
+            && incoming().status == 'waiting'
+            && existing().playerUids.size() < existing().maxPlayers
+            && !(request.auth.uid in existing().playerUids)
+            && request.auth.uid in incoming().playerUids
+            && incoming().playerUids.size() == existing().playerUids.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerUids', 'seats', 'updatedByUid', 'updatedAt'])
+          )
+          // Action B: Member leaves waiting room
+          || (
+            existing().status == 'waiting'
+            && incoming().status == 'waiting'
+            && request.auth.uid in existing().playerUids
+            && request.auth.uid != existing().hostUid
+            && !(request.auth.uid in incoming().playerUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerUids', 'seats', 'updatedByUid', 'updatedAt'])
+          )
+          // Action C: Host starts match once >= 2 players joined
+          || (
+            existing().status == 'waiting'
+            && incoming().status == 'playing'
+            && existing().hostUid == request.auth.uid
+            && existing().playerUids.size() >= 2
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'gameState', 'updatedByUid', 'updatedAt'])
+          )
+          // Action D: Active room member pushes live move, reaction, or match finish
+          || (
+            existing().status == 'playing'
+            && incoming().status in ['playing', 'finished']
+            && request.auth.uid in existing().playerUids
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'gameState', 'lastReaction', 'updatedByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid
+        && existing().status == 'waiting';
+
+      // 4a. Real-Time Room Chat Messages (room-members only, immutable)
+      match /messages/{messageId} {
+        function isRoomMember() {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode))
+            && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.playerUids;
+        }
+
+        function isValidChatMessage(data) {
+          return data.keys().hasAll(['senderUid', 'senderName', 'senderColor', 'text', 'createdAt'])
+            && data.keys().hasOnly(['senderUid', 'senderName', 'senderColor', 'text', 'createdAt'])
+            && data.senderUid is string && data.senderUid == request.auth.uid
+            && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 24
+            && isValidColor(data.senderColor)
+            && data.text is string && data.text.size() >= 1 && data.text.size() <= 160
+            && data.createdAt is timestamp;
+        }
+
+        allow get, list: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isRoomMember();
+        allow create: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && isValidId(messageId)
+          && isRoomMember()
+          && isValidChatMessage(incoming())
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // 4b. Active Voice Call Participants (room-members only, self-owned doc)
+      match /voicePeers/{peerUid} {
+        function isVoiceRoomMember() {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode))
+            && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.playerUids;
+        }
+
+        function isValidVoicePeer(data) {
+          return data.keys().hasAll(['uid', 'displayName', 'color', 'muted', 'joinedAt', 'updatedAt'])
+            && data.keys().hasOnly(['uid', 'displayName', 'color', 'muted', 'joinedAt', 'updatedAt'])
+            && data.uid is string && data.uid == request.auth.uid
+            && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24
+            && isValidColor(data.color)
+            && data.muted is bool
+            && data.joinedAt is timestamp
+            && data.updatedAt is timestamp;
+        }
+
+        allow get, list: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isVoiceRoomMember();
+        allow create: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && peerUid == request.auth.uid
+          && isVoiceRoomMember()
+          && isValidVoicePeer(incoming())
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && peerUid == request.auth.uid
+          && isVoiceRoomMember()
+          && isValidVoicePeer(incoming())
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'displayName', 'color', 'updatedAt']);
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(peerUid)
+          && peerUid == request.auth.uid;
+      }
+
+      // 4c. Directed WebRTC Voice Signaling (receiver-scoped reads, room-member sender)
+      match /voiceSignals/{signalId} {
+        function roomData() {
+          return get(/databases/$(database)/documents/rooms/$(roomCode)).data;
+        }
+
+        function isSignalRoomMember() {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode))
+            && request.auth.uid in roomData().playerUids;
+        }
+
+        function isValidVoiceSignal(data) {
+          return data.keys().hasAll(['fromUid', 'toUid', 'kind', 'payload', 'createdAt'])
+            && data.keys().hasOnly(['fromUid', 'toUid', 'kind', 'payload', 'createdAt'])
+            && data.fromUid is string && data.fromUid == request.auth.uid
+            && data.toUid is string && data.toUid != request.auth.uid && data.toUid in roomData().playerUids
+            && data.kind is string && data.kind in ['offer', 'answer', 'ice', 'hangup']
+            && data.payload is string && data.payload.size() >= 1 && data.payload.size() <= 8192
+            && data.createdAt is timestamp;
+        }
+
+        allow get, list: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isSignalRoomMember()
+          && resource.data.toUid == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && isValidId(signalId)
+          && isSignalRoomMember()
+          && isValidVoiceSignal(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isSignalRoomMember()
+          && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+      }
+    }
+  }
+}

@@ -17,7 +17,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { createInitialState } from '../game/ludoEngine';
 import {
   FRIEND_ID_REGEX,
@@ -46,10 +52,20 @@ import {
 import {
   auth,
   db,
+  googleWebClientId,
   googleProvider,
   handleFirestoreError,
   OperationType,
 } from './firebase';
+
+declare global {
+  interface Window {
+    LudoPlusNative?: {
+      postMessage(message: string): void;
+      onmessage: ((event: MessageEvent<unknown>) => void) | null;
+    };
+  }
+}
 
 /** Strip any `undefined` keys recursively so Firestore accepts the GameState map cleanly. */
 function serializeGameState(state: GameState): Record<string, unknown> {
@@ -73,6 +89,58 @@ function serializeGameState(state: GameState): Record<string, unknown> {
 }
 
 export async function signInWithGoogle(): Promise<User> {
+  const nativeBridge = window.LudoPlusNative;
+  if (nativeBridge) {
+    const requestId = crypto.randomUUID();
+    const idToken = await new Promise<string>((resolve, reject) => {
+      const cleanup = () => {
+        if (nativeBridge.onmessage === handleMessage) {
+          nativeBridge.onmessage = null;
+        }
+        window.clearTimeout(timeout);
+      };
+      const handleMessage = (event: MessageEvent<unknown>) => {
+        if (typeof event.data !== 'string') return;
+
+        let response: { type?: string; requestId?: string; idToken?: string; error?: string };
+        try {
+          response = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (response.type !== 'googleSignInResult' || response.requestId !== requestId) return;
+
+        cleanup();
+        if (response.idToken) {
+          resolve(response.idToken);
+        } else {
+          reject(new Error(response.error || 'Google sign-in failed.'));
+        }
+      };
+      const timeout = window.setTimeout(() => {
+        cleanup();
+        reject(new Error('Google sign-in timed out. Please try again.'));
+      }, 180_000);
+
+      nativeBridge.onmessage = handleMessage;
+      try {
+        nativeBridge.postMessage(
+          JSON.stringify({
+            type: 'googleSignIn',
+            requestId,
+            serverClientId: googleWebClientId,
+          }),
+        );
+      } catch (error) {
+        cleanup();
+        reject(error instanceof Error ? error : new Error('Could not start Google sign-in.'));
+      }
+    });
+
+    const credential = GoogleAuthProvider.credential(idToken);
+    return (await signInWithCredential(auth, credential)).user;
+  }
+
   const res = await signInWithPopup(auth, googleProvider);
   return res.user;
 }

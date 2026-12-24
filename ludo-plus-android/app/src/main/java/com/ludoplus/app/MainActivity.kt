@@ -28,12 +28,27 @@ import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewAssetLoader
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -43,6 +58,7 @@ class MainActivity : AppCompatActivity() {
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
+    private var googleSignInInProgress = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -102,7 +118,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
         } else {
-            webView.loadUrl(LIVE_WEBSITE_URL)
+            webView.loadUrl(APP_START_URL)
         }
     }
 
@@ -125,6 +141,18 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = false
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
+        }
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(
+                webView,
+                "LudoPlusNative",
+                setOf("https://$LIVE_WEBSITE_HOST", "https://$APP_ASSETS_DOMAIN")
+            ) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+                if (isMainFrame) {
+                    handleNativeMessage(message, sourceOrigin, replyProxy)
+                }
+            }
         }
 
         webView.setBackgroundColor(ContextCompat.getColor(this, R.color.ludo_royal_blue))
@@ -264,6 +292,102 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleNativeMessage(
+        message: WebMessageCompat,
+        sourceOrigin: Uri,
+        replyProxy: JavaScriptReplyProxy
+    ) {
+        if (sourceOrigin.scheme != "https" ||
+            sourceOrigin.host !in setOf(LIVE_WEBSITE_HOST, APP_ASSETS_DOMAIN)
+        ) {
+            return
+        }
+
+        val request = try {
+            JSONObject(message.data ?: return)
+        } catch (_: org.json.JSONException) {
+            return
+        }
+        if (request.optString("type") != "googleSignIn") return
+
+        val requestId = request.optString("requestId")
+        val serverClientId = request.optString("serverClientId")
+        if (!REQUEST_ID_PATTERN.matches(requestId) ||
+            !GOOGLE_CLIENT_ID_PATTERN.matches(serverClientId)
+        ) {
+            postGoogleSignInResult(replyProxy, requestId, error = "Invalid sign-in request.")
+            return
+        }
+        if (googleSignInInProgress) {
+            postGoogleSignInResult(
+                replyProxy,
+                requestId,
+                error = "Google sign-in is already in progress."
+            )
+            return
+        }
+
+        googleSignInInProgress = true
+        lifecycleScope.launch {
+            try {
+                val idToken = requestGoogleIdToken(serverClientId)
+                postGoogleSignInResult(replyProxy, requestId, idToken = idToken)
+            } catch (error: GetCredentialCancellationException) {
+                postGoogleSignInResult(replyProxy, requestId, error = "Google sign-in was canceled.")
+            } catch (error: GetCredentialException) {
+                postGoogleSignInResult(
+                    replyProxy,
+                    requestId,
+                    error = "Google sign-in failed. Please try again."
+                )
+            } catch (error: GoogleIdTokenParsingException) {
+                postGoogleSignInResult(
+                    replyProxy,
+                    requestId,
+                    error = "Google returned an invalid sign-in token."
+                )
+            } catch (error: IllegalStateException) {
+                postGoogleSignInResult(replyProxy, requestId, error = error.message)
+            } finally {
+                googleSignInInProgress = false
+            }
+        }
+    }
+
+    private suspend fun requestGoogleIdToken(serverClientId: String): String {
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(serverClientId)
+            .setAutoSelectEnabled(false)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+        val credential = CredentialManager.create(this)
+            .getCredential(this, request)
+            .credential as? CustomCredential
+            ?: throw IllegalStateException("Google did not return a sign-in credential.")
+
+        if (credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            throw IllegalStateException("Google did not return an ID token.")
+        }
+        return GoogleIdTokenCredential.createFrom(credential.data).idToken
+    }
+
+    private fun postGoogleSignInResult(
+        replyProxy: JavaScriptReplyProxy,
+        requestId: String,
+        idToken: String? = null,
+        error: String? = null
+    ) {
+        val result = JSONObject()
+            .put("type", "googleSignInResult")
+            .put("requestId", requestId)
+        if (idToken != null) result.put("idToken", idToken)
+        if (error != null) result.put("error", error)
+        replyProxy.postMessage(result.toString())
+    }
+
     private fun handleDownload(
         url: String,
         userAgent: String,
@@ -359,8 +483,10 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val LIVE_WEBSITE_HOST = "ludo-plus.ai.studio"
-        private const val LIVE_WEBSITE_URL = "https://$LIVE_WEBSITE_HOST/"
         private const val APP_ASSETS_DOMAIN = "appassets.androidplatform.net"
         private const val APP_START_URL = "https://$APP_ASSETS_DOMAIN/assets/www/index.html"
+        private val REQUEST_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
+        private val GOOGLE_CLIENT_ID_PATTERN =
+            Regex("[0-9]+-[A-Za-z0-9_-]+\\.apps\\.googleusercontent\\.com")
     }
 }

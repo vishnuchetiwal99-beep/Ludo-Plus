@@ -10,7 +10,7 @@ Complete Android Studio compatible Kotlin WebView project bundling the productio
 - **Package / Application ID:** `com.ludoplus.app`
 
 ## Included Features
-- Loads your live website URL **`https://ludo-plus.ai.studio/`** inside Android WebView, and automatically falls back to the bundled **Ludo Plus** build (`app/src/main/assets/www/index.html`) via `WebViewAssetLoader` if the device is offline or the live URL fails to load.
+- Loads the bundled **Ludo Plus** build (`app/src/main/assets/www/index.html`) via `WebViewAssetLoader`, so the native Android sign-in bridge and web app stay in sync.
 - JavaScript and DOM storage enabled.
 - Internet, network state, and runtime microphone permissions (`RECORD_AUDIO`) for online Firestore multiplayer and WebRTC voice chat.
 - Back navigation wired to `WebView.goBack()` via `OnBackPressedDispatcher`.
@@ -20,7 +20,7 @@ Complete Android Studio compatible Kotlin WebView project bundling the productio
 
 ## Important Notes
 - **No APK is claimed ready yet** — build it in Android Studio or by pushing this project to a GitHub repository on `main` (or triggering `Build and Publish Debug APK` via `workflow_dispatch`).
-- **Google Sign-In inside WebView:** Google blocks OAuth inside embedded WebViews under its secure-browser policy, so offline/bot/local modes run out-of-the-box in the APK while Google Sign-In (`signInWithPopup`) opens in the external browser and cannot automatically pass auth tokens back into an embedded WebView. For full native Google Sign-In on Android, add Android Credential Manager / native Firebase Auth.
+- **Google Sign-In:** The Android app uses Credential Manager to get a Google ID token, then signs into Firebase from the WebView. The web app continues to use Firebase popup sign-in in regular browsers. Configure an Android OAuth client in the same Google Cloud project for package `com.ludoplus.app` and the APK signing certificate SHA-1. GitHub Actions prints that fingerprint for each build. Because CI creates a temporary debug key, the fingerprint changes between runs; use the same local signing key for future builds or configure a persistent keystore in CI. Keep the web client ID in `firebase-applet-config.json`.
 - **No fake keys or credentials** were added; the bundled build uses your existing app code unchanged.
 
 ## Build with Android Studio
@@ -29,5 +29,5 @@ Complete Android Studio compatible Kotlin WebView project bundling the productio
 3. Click **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
 
 ## Build & Publish Debug APK via GitHub Actions
-1. Create a new GitHub repository and push the contents of `ludo-plus-android/` (including `.github/workflows/build-apk.yml`) to the `main` branch.
-2. GitHub Actions will automatically build `app/build/outputs/apk/debug/app-debug.apk`, upload the `app-debug-apk` backup artifact, and publish a GitHub Release tagged `debug-apk-build-<run>-<attempt>`.
+1. Push the repository to the `main` branch or trigger `Build and Publish Debug APK` using `workflow_dispatch`.
+2. GitHub Actions builds the web app, packages it into Android, builds `app/build/outputs/apk/debug/app-debug.apk`, uploads the `app-debug-apk` artifact, and publishes a release.

@@ -17,6 +17,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Build web app for Android
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          cp dist/index.html ludo-plus-android/app/src/main/assets/www/index.html
+          rm -rf ludo-plus-android/app/src/main/assets/www/assets
+          cp -R dist/assets ludo-plus-android/app/src/main/assets/www/assets
+
       - name: Set up Temurin Java 17
         uses: actions/setup-java@v4
         with:
@@ -46,6 +57,14 @@ jobs:
               >/dev/null 2>&1
           fi
           test -s ./debug.keystore
+
+      - name: Print Android signing certificate SHA-1
+        working-directory: ludo-plus-android
+        run: |
+          keytool -list -v \
+            -keystore ./debug.keystore \
+            -storepass android \
+            -alias androiddebugkey | grep 'SHA1:'
 
       - name: Build debug APK
         working-directory: ludo-plus-android

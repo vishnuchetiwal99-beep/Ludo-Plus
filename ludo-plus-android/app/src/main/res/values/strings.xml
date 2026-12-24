@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ludo Plus</string>
+    <string name="mic_permission_denied">Microphone permission is required for voice calls.</string>
+    <string name="no_file_chooser">No file manager app found on this device.</string>
+    <string name="downloading_file">Downloading file…</string>
+    <string name="download_started">Downloading %1$s</string>
+    <string name="download_unsupported">This download format is not supported directly.</string>
+    <string name="no_external_app">No app available to open this link.</string>
+</resources>
